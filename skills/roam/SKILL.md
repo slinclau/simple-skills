@@ -1,6 +1,6 @@
 ---
 name: roam
-description: Keep a laptop awake with the lid closed so a running agent is not interrupted, and turn it back off. Use when the user says "roam", "roam on", "roam off", "roam status", or asks to keep the machine awake with the lid closed. Supports macOS and Linux (systemd).
+description: Keep a laptop awake with the lid closed so a running agent is not interrupted, and turn it back off. Use when the user says "roam", "roam on", "roam off", "roam status", or asks to keep the machine awake with the lid closed. Supports macOS, Linux (systemd) and Windows.
 ---
 
 # Roam — stay awake with the lid closed
@@ -21,7 +21,7 @@ The risk is forgetting to turn it off: a machine that never sleeps, closed in a 
 
 After every `on` / `off`, **re-read the actual state** from the system. Never report a state you did not read back.
 
-Detect the OS first (`uname -s`: `Darwin` = macOS, `Linux` = Linux). If the OS is not supported, say so and stop. Do not improvise an equivalent.
+Detect the OS first (`uname -s`: `Darwin` = macOS, `Linux` = Linux; `MINGW*`/`MSYS*`/`CYGWIN*`, or `$env:OS -eq 'Windows_NT'` in PowerShell = Windows). If the OS is not supported, say so and stop. Do not improvise an equivalent.
 
 ---
 
@@ -179,6 +179,85 @@ fi
 ```
 
 [TBD: how fast `systemd-inhibit --list` runs on each status line refresh has not been measured.]
+
+---
+
+## Windows
+
+**Status: untested on hardware.** The commands below are checked against Microsoft's documentation only. Tell the user so the first time they use it.
+
+### How it works
+
+roam sets the power plan's **lid close action** (`SUB_BUTTONS` / `LIDACTION`) to `0` = *Do nothing*, for both plugged in (AC) and battery (DC). Microsoft documents the values as 0 Do nothing, 1 Sleep, 2 Hibernate, 3 Shut down. The previous values are saved first so that `off` can restore them.
+
+⚠️ Unlike the Linux lock, this is a **persistent power plan setting**: it survives reboots until `off` restores it. Remind the user every time roam is enabled.
+
+### Commands (PowerShell)
+
+```powershell
+$dir  = Join-Path $env:LOCALAPPDATA 'roam'
+$prev = Join-Path $dir 'previous.txt'
+
+# status (read-only): the last two hex values in the output are AC then DC.
+# Labels are localized, so parse the 0x... values, not the text.
+function Get-RoamLid {
+  $hex = [regex]::Matches((powercfg /q SCHEME_CURRENT SUB_BUTTONS LIDACTION | Out-String), '0x[0-9a-fA-F]{8}')
+  if ($hex.Count -lt 2) { throw 'Could not read LIDACTION from powercfg /q' }
+  [pscustomobject]@{ AC = [Convert]::ToInt32($hex[$hex.Count-2].Value, 16)
+                     DC = [Convert]::ToInt32($hex[$hex.Count-1].Value, 16) }
+}
+
+# on: save current values once, then set "Do nothing" for AC and DC
+$cur = Get-RoamLid
+if (-not (Test-Path $prev)) {
+  New-Item -ItemType Directory -Force $dir | Out-Null
+  "$($cur.AC) $($cur.DC)" | Set-Content $prev
+}
+powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0
+powercfg /setdcvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION 0
+powercfg /setactive SCHEME_CURRENT
+
+# off: restore saved values, then delete the save file
+$ac, $dc = (Get-Content $prev).Split(' ')
+powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION $ac
+powercfg /setdcvalueindex SCHEME_CURRENT SUB_BUTTONS LIDACTION $dc
+powercfg /setactive SCHEME_CURRENT
+Remove-Item $prev
+```
+
+- `powercfg /setactive SCHEME_CURRENT` re-applies the plan so the new values take effect.
+- If `off` runs with no save file, don't guess. Ask the user what the lid should do (Windows usually defaults to `1` = Sleep [likely]) and set it.
+- Do not save over an existing save file. If `on` runs twice, the second save would record `0 0` and `off` could never restore the original.
+- Agent shells on Windows are often Git Bash. Call these through `powershell -NoProfile -Command "…"` when needed.
+
+### Reading status
+
+- AC = 0 and DC = 0 → roam is **ON**
+- Both non-zero → roam is **OFF**. Report the action, e.g. `1 = Sleep`
+- Mixed → report it as is (e.g. "ON on battery only"). Do not round it to ON or OFF.
+
+`SCHEME_CURRENT` is the active power plan. If the user switches plans, status follows the new plan, and the change made in the old one stays there.
+
+### Open questions [TBD]
+
+- Admin rights: changing the active plan normally works without elevation, but Group Policy can lock it. If `powercfg` returns an access error, report it and stop.
+- Modern Standby (S0) laptops: whether *Do nothing* keeps the machine fully awake with the lid closed, or it still drops into low-power standby, is untested.
+- `powercfg /q` output format (two `0x…` values, AC then DC) is checked against documentation and examples, not on a machine.
+
+### Verifying after a test
+
+`powercfg /systemsleepdiagnostics` or the System event log (source `Microsoft-Windows-Kernel-Power`) shows sleep transitions. With roam ON there should be no sleep entry while the lid was closed.
+
+### Status line segment (Windows, Git Bash)
+
+```sh
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+  hex=$(powercfg.exe /q SCHEME_CURRENT SUB_BUTTONS LIDACTION 2>/dev/null | grep -oE '0x[0-9a-fA-F]{8}' | tail -2 | tr '\n' ' ')
+  if [ "$hex" = "0x00000000 0x00000000 " ]; then printf '  🚶 roam ON'; else printf '  💤'; fi ;;
+esac
+```
+
+[TBD: `powercfg.exe` speed on each status line refresh has not been measured.]
 
 ---
 
