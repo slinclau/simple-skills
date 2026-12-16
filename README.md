@@ -20,10 +20,17 @@ Practical skills for LLM agents. Works with any AI tool that accepts a system pr
 ### Claude Code (coding agent)
 
 ```
-/install-plugin github:slinclau/simple-skills
+/plugin install simple-skills --marketplace slinclau/simple-skills
 ```
 
-Skills are then available as `simple-skills:research-quality` via the `Skill` tool.
+On older Claude Code versions, add the marketplace first:
+
+```
+/plugin marketplace add slinclau/simple-skills
+/plugin install simple-skills@simple-skills
+```
+
+Skills are then available as `simple-skills:research-quality` and `simple-skills:roam` via the `Skill` tool.
 
 ### Claude.ai Projects
 
