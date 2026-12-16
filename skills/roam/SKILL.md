@@ -41,11 +41,17 @@ pmset -g | grep SleepDisabled
 - `-a` applies the setting to all power sources (battery and charger), per `pmset(1)`.
 - `disablesleep` is **not documented** in `man pmset` and does not appear in System Settings. It exists in the `pmset` binary and its state shows as `SleepDisabled` in `pmset -g`. Being undocumented, Apple could change or remove it in any macOS release.
 
+Agents usually run commands in a shell with no terminal, where `sudo` cannot ask for a password. Run the toggle as `sudo -n pmset -a disablesleep 1` (or `0`). `-n` fails right away instead of hanging, and still matches the sudoers rule below. If it fails with `sudo: a password is required`, do not retry. Offer the user two options:
+- run it themselves in their own terminal (in Claude Code: type `! sudo pmset -a disablesleep 1` in the prompt), or
+- install the password-free sudoers rule below.
+
 ### Reading status
 
 - `SleepDisabled 1` → roam is **ON**
 - `SleepDisabled 0` → roam is **OFF**
-- No `SleepDisabled` line → treat as **OFF**, and say the line was absent
+- No `SleepDisabled` line → treat as **OFF**, and say the line was absent (seen before the setting is first changed; afterwards the line stays, showing `0`)
+
+To confirm lid-closed behaviour after a test, check the system power log: `pmset -g log | grep -i clamshell`. A lid-close sleep logs `Entering Sleep state due to 'Clamshell Sleep'`. With roam ON there should be no such entry while the lid was closed.
 
 Report it in one line, e.g. `roam: ON — lid close will NOT sleep this Mac. Run "roam off" when done.`
 
