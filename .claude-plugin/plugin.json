@@ -1,0 +1,11 @@
+{
+  "name": "simple-skills",
+  "description": "Practical skills for LLM agents: research-quality (honest, scoped research and writing) and roam (keep a laptop awake with the lid closed).",
+  "version": "1.2.0",
+  "author": {
+    "name": "slinclau"
+  },
+  "license": "MIT",
+  "keywords": ["skills", "research", "writing", "sleep", "lid"],
+  "skills": ["./skills/research-quality", "./skills/roam"]
+}
