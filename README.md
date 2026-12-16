@@ -11,7 +11,7 @@ Practical skills for LLM agents. Works with any AI tool that accepts a system pr
 | Skill | Description |
 |---|---|
 | `research-quality` | Rigorous research, writing, and editing discipline. Never invents facts or fills gaps with plausible-sounding numbers. States assumptions upfront, distinguishes verified claims from estimates, touches only what was asked, and delivers concrete outputs with a clear completion state. Inspired by [Karpathy's vibe coding rules](https://karpathy.ai/vibe-coding), adapted for knowledge work. |
-| `roam` | Keep a laptop awake with the lid closed so a running agent isn't interrupted (`roam`, `roam off`, `roam status`). Verifies the real state after each toggle. macOS and Linux (systemd). Not auto-loaded: invoke it by name. |
+| `roam` | Keep a laptop awake with the lid closed so a running agent isn't interrupted (`roam`, `roam off`, `roam status`). Verifies the real state after each toggle. macOS, Linux (systemd) and Windows. Not auto-loaded: invoke it by name. |
 
 ---
 
