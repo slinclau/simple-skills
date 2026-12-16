@@ -73,6 +73,34 @@ Notes:
 - The rule only takes effect if `/etc/sudoers` includes the `sudoers.d` directory. Check with `sudo grep includedir /etc/sudoers`.
 - Call the commands exactly as written (`sudo pmset -a disablesleep 1`). Any variation will not match the rule.
 
+### Status line indicator (Claude Code, optional)
+
+Show roam's state permanently in the Claude Code status line, so a forgotten `roam on` is visible. The segment reads the **live** system state on every refresh, with no state file, so it stays correct even if the setting was changed outside the agent.
+
+Segment to add to the user's status line script (the `statusLine.command` in `~/.claude/settings.json`):
+
+```sh
+# ---- roam (lid-closed awake) ----
+roam_seg=""
+if [ "$(uname -s)" = "Darwin" ]; then
+  if pmset -g 2>/dev/null | grep -Eq 'SleepDisabled[[:space:]]+1'; then
+    roam_seg="🚶 roam ON"
+  else
+    roam_seg="💤"
+  fi
+fi
+# then print it, e.g.: [ -n "$roam_seg" ] && printf '  %s' "$roam_seg"
+```
+
+- `🚶 roam ON`: lid close will **not** sleep the Mac
+- `💤`: normal sleep behaviour
+
+Rules:
+- **Ask before touching the status line.** Offer it once, the first time roam is enabled. Do not edit the script or `settings.json` without explicit consent.
+- If a `statusLine.command` script exists, add the segment to it without changing anything else. If none exists, propose a minimal script containing only this segment, and register it in `settings.json`.
+- The status line refreshes when the conversation updates, so the emoji may lag a moment behind a toggle. The `roam status` read-back is authoritative.
+- Outside Claude Code, skip this section.
+
 ---
 
 ## Safety rules
