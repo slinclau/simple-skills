@@ -1,6 +1,6 @@
 ---
 name: roam
-description: Keep a laptop awake with the lid closed so a running agent is not interrupted, and turn it back off. Use when the user says "roam", "roam on", "roam off", "roam status", or asks to keep the machine awake with the lid closed. Currently supports macOS only.
+description: Keep a laptop awake with the lid closed so a running agent is not interrupted, and turn it back off. Use when the user says "roam", "roam on", "roam off", "roam status", or asks to keep the machine awake with the lid closed. Supports macOS and Linux (systemd).
 ---
 
 # Roam — stay awake with the lid closed
@@ -21,7 +21,7 @@ The risk is forgetting to turn it off: a machine that never sleeps, closed in a 
 
 After every `on` / `off`, **re-read the actual state** from the system. Never report a state you did not read back.
 
-Detect the OS first (`uname -s`: `Darwin` = macOS). If the OS is not supported, say so and stop. Do not improvise an equivalent.
+Detect the OS first (`uname -s`: `Darwin` = macOS, `Linux` = Linux). If the OS is not supported, say so and stop. Do not improvise an equivalent.
 
 ---
 
@@ -106,6 +106,79 @@ Rules:
 - If a `statusLine.command` script exists, add the segment to it without changing anything else. If none exists, propose a minimal script containing only this segment, and register it in `settings.json`.
 - The status line refreshes when the conversation updates, so the emoji may lag a moment behind a toggle. The `roam status` read-back is authoritative.
 - Outside Claude Code, skip this section.
+
+---
+
+## Linux (systemd)
+
+**Status: untested on hardware.** The mechanism below is checked against the systemd docs only. Tell the user so the first time they use it.
+
+Requires systemd-logind (`systemd-inhibit` on `PATH`). If it is missing, say so and stop.
+
+### How it works
+
+roam holds a logind **inhibitor lock** on `handle-lid-switch`. While a low-level lock like this is held, logind takes no action when the lid closes, whatever the `HandleLidSwitch*=` settings and `LidSwitchIgnoreInhibited=` say (`logind.conf(5)`). The lock also covers `sleep`, which blocks idle suspend. No root is needed. The lock lives only as long as the process holding it, so it **ends by itself at logout or reboot**.
+
+### Commands
+
+```sh
+# on: hold the lock in a detached process, in its own process group
+setsid systemd-inhibit --what=handle-lid-switch:sleep --who=roam \
+  --why="roam: stay awake with lid closed" --mode=block sleep infinity \
+  >/dev/null 2>&1 < /dev/null &
+echo $! > "${XDG_RUNTIME_DIR:-/tmp}/roam.pid"
+
+# off: kill the whole process group (systemd-inhibit and its sleep child)
+kill -- -"$(cat "${XDG_RUNTIME_DIR:-/tmp}/roam.pid")" && rm -f "${XDG_RUNTIME_DIR:-/tmp}/roam.pid"
+
+# status (read-only)
+systemd-inhibit --list --no-pager | grep -E '^ *roam .*handle-lid-switch'
+```
+
+- Before `on`, run `status`. If a roam lock already exists, don't start a second one.
+- For `off`, if the pid file is missing but `status` still shows a roam lock, report it with the PID from the `--list` output and ask before killing anything.
+
+### Reading status
+
+- A line with `roam` and `handle-lid-switch` → roam is **ON**
+- No such line → roam is **OFF**
+
+### Desktop environments may own the lid
+
+Some desktops (GNOME, KDE) handle the lid themselves, holding their own `handle-lid-switch` lock and deciding to suspend on their own. The NixOS wiki also reports a case where a user's `handle-lid-switch` inhibitor did not stop suspend. In those cases roam's lock may not be enough. [TBD: not tested on GNOME or KDE.] If a test shows the machine still suspends:
+
+- On KDE, the lid action is under System Settings → Power Management.
+- System-wide fallback (root, persistent, the user installs it): create `/etc/systemd/logind.conf.d/roam.conf` with
+
+  ```ini
+  [Login]
+  HandleLidSwitch=ignore
+  HandleLidSwitchExternalPower=ignore
+  ```
+
+  It stays in effect until the file is removed, so roam's status line and reminders matter even more. Rebooting is the safe way to apply it. Do not restart `systemd-logind` from a graphical session: that can end the session.
+
+### polkit
+
+Taking a `handle-lid-switch` lock is checked by polkit (`org.freedesktop.login1.inhibit-handle-lid-switch`). For an active local session it is normally allowed without a password [likely, not verified on all distros]. Check with `pkaction --verbose --action-id org.freedesktop.login1.inhibit-handle-lid-switch`. If `on` fails with an authorization error, report it and stop.
+
+### Verifying after a test
+
+`journalctl -b -u systemd-logind | grep -i lid` shows lid events. With roam ON there should be no suspend (for example `Suspending...`) right after `Lid closed.`
+
+### Status line segment (Linux)
+
+```sh
+if [ "$(uname -s)" = "Linux" ] && command -v systemd-inhibit >/dev/null 2>&1; then
+  if systemd-inhibit --list --no-pager 2>/dev/null | grep -Eq '^ *roam .*handle-lid-switch'; then
+    printf '  🚶 roam ON'
+  else
+    printf '  💤'
+  fi
+fi
+```
+
+[TBD: how fast `systemd-inhibit --list` runs on each status line refresh has not been measured.]
 
 ---
 
